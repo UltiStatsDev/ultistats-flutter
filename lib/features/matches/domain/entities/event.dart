@@ -130,28 +130,6 @@ class Event2 extends Event1 {
          type: EventType.BLOCK,
        );
 
-  Event2.blockMarker({
-    DateTime? occurredAt,
-    required String participantId,
-    required String toParticipantId,
-  }) : this(
-         occurredAt: occurredAt,
-         participantId: participantId,
-         toParticipantId: toParticipantId,
-         type: EventType.BLOCK_MARKER,
-       );
-
-  Event2.blockField({
-    DateTime? occurredAt,
-    required String participantId,
-    required String toParticipantId,
-  }) : this(
-         occurredAt: occurredAt,
-         participantId: participantId,
-         toParticipantId: toParticipantId,
-         type: EventType.BLOCK_FIELD,
-       );
-
   Event2.interception({
     DateTime? occurredAt,
     required String participantId,
@@ -188,9 +166,5 @@ class TeamEvent extends Event {
       );
 
   TeamEvent.timeoutEnd({DateTime? occurredAt, required String teamId})
-      : this(
-    occurredAt: occurredAt,
-    teamId: teamId,
-    type: EventType.TIMEOUT_END,
-  );
+    : this(occurredAt: occurredAt, teamId: teamId, type: EventType.TIMEOUT_END);
 }

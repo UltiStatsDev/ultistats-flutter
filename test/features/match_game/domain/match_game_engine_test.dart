@@ -68,12 +68,19 @@ GameStatePlaying _playing(MatchDetail match) {
   )!;
   final taker = _engine.apply(
     puller.state,
-    SelectPullerAction((puller.state as GameStatePullerSelection).activeTeamLineup.first),
+    SelectPullerAction(
+      (puller.state as GameStatePullerSelection).activeTeamLineup.first,
+    ),
   )!;
-  return _engine.apply(
-    taker.state,
-    SelectTakerAction((taker.state as GameStateTakerSelection).activeTeamLineup.first),
-  )!.state as GameStatePlaying;
+  return _engine
+          .apply(
+            taker.state,
+            SelectTakerAction(
+              (taker.state as GameStateTakerSelection).activeTeamLineup.first,
+            ),
+          )!
+          .state
+      as GameStatePlaying;
 }
 
 void main() {
@@ -85,17 +92,19 @@ void main() {
         state,
         const TogglePlayerAction(participantId: 'a1', teamIndex: 0),
       )!;
-      expect(
-        (added.state as GameStateLineupSelection).team1SelectedIds,
-        {'a1'},
-      );
+      expect((added.state as GameStateLineupSelection).team1SelectedIds, {
+        'a1',
+      });
       expect(added.events, isEmpty);
 
       final removed = _engine.apply(
         added.state,
         const TogglePlayerAction(participantId: 'a1', teamIndex: 0),
       )!;
-      expect((removed.state as GameStateLineupSelection).team1SelectedIds, isEmpty);
+      expect(
+        (removed.state as GameStateLineupSelection).team1SelectedIds,
+        isEmpty,
+      );
     });
 
     test('не превышает playersPerTeam', () {
@@ -239,46 +248,35 @@ void main() {
     test('пас самому себе и сопернику недопустим', () {
       final playing = _playing(_match());
 
-      expect(_engine.apply(playing, PassToAction(playing.currentThrower)), isNull);
+      expect(
+        _engine.apply(playing, PassToAction(playing.currentThrower)),
+        isNull,
+      );
       expect(
         _engine.apply(playing, PassToAction(playing.opponentTeamLineup.first)),
         isNull,
       );
     });
 
-    test('блок создаёт событие нужного вида и освобождает диск', () {
+    test('блок создаёт событие BLOCK и освобождает диск', () {
       final playing = _playing(_match());
       final defender = playing.opponentTeamLineup.first;
 
-      const kinds = {
-        BlockKind.unspecified: EventType.BLOCK,
-        BlockKind.marker: EventType.BLOCK_MARKER,
-        BlockKind.field: EventType.BLOCK_FIELD,
-      };
+      final result = _engine.apply(playing, BlockAction(defender))!;
+      final next = result.state as GameStateTakerSelection;
 
-      for (final entry in kinds.entries) {
-        final result = _engine.apply(
-          playing,
-          BlockAction(blocker: defender, kind: entry.key),
-        )!;
-        final next = result.state as GameStateTakerSelection;
-
-        expect(next.activeTeam.id, playing.opponentTeam.id);
-        final event = result.events.single as Event2;
-        expect(event.type, entry.value);
-        expect(event.participantId, playing.currentThrower.participantId);
-        expect(event.toParticipantId, defender.participantId);
-      }
+      expect(next.activeTeam.id, playing.opponentTeam.id);
+      final event = result.events.single as Event2;
+      expect(event.type, EventType.BLOCK);
+      expect(event.participantId, playing.currentThrower.participantId);
+      expect(event.toParticipantId, defender.participantId);
     });
 
     test('блок игроком своей команды недопустим', () {
       final playing = _playing(_match());
 
       expect(
-        _engine.apply(
-          playing,
-          BlockAction(blocker: playing.activeTeamLineup[1]),
-        ),
+        _engine.apply(playing, BlockAction(playing.activeTeamLineup[1])),
         isNull,
       );
     });
@@ -287,10 +285,7 @@ void main() {
       final playing = _playing(_match());
       final defender = playing.opponentTeamLineup.first;
 
-      final result = _engine.apply(
-        playing,
-        InterceptionAction(defender),
-      )!;
+      final result = _engine.apply(playing, InterceptionAction(defender))!;
       final next = result.state as GameStatePlaying;
 
       expect(next.activeTeam.id, playing.opponentTeam.id);
@@ -339,10 +334,7 @@ void main() {
 
       expect(takerSelection.pullPuller, isNotNull);
 
-      final result = _engine.apply(
-        takerSelection,
-        const DeclareBrickAction(),
-      )!;
+      final result = _engine.apply(takerSelection, const DeclareBrickAction())!;
       final next = result.state as GameStateTakerSelection;
 
       expect(next.pullPuller, isNull);
@@ -350,10 +342,7 @@ void main() {
       expect(event.type, EventType.BRICK);
       expect(event.participantId, takerSelection.pullPuller!.participantId);
 
-      expect(
-        _engine.apply(next, const DeclareBrickAction()),
-        isNull,
-      );
+      expect(_engine.apply(next, const DeclareBrickAction()), isNull);
       expect(
         _engine.apply(_playing(match), const DeclareBrickAction()),
         isNull,
@@ -416,10 +405,7 @@ void main() {
       expect(result.state, isA<GameStateHalftime>());
       expect(result.events.single.type, EventType.HALFTIME_START);
 
-      final resumed = _engine.apply(
-        result.state,
-        const EndHalftimeAction(),
-      )!;
+      final resumed = _engine.apply(result.state, const EndHalftimeAction())!;
       expect(resumed.state, same(lineup));
       expect(resumed.events.single.type, EventType.HALFTIME_END);
     });

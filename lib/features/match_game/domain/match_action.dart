@@ -60,18 +60,11 @@ class ThrowAwayAction extends MatchAction {
   const ThrowAwayAction();
 }
 
-/// Вид блока: без уточнения, блок маркером или блок полевым защитником.
-enum BlockKind { unspecified, marker, field }
-
 /// Защитник заблокировал бросок соперника.
 class BlockAction extends MatchAction {
-  const BlockAction({
-    required this.blocker,
-    this.kind = BlockKind.unspecified,
-  });
+  const BlockAction(this.blocker);
 
   final MatchParticipant blocker;
-  final BlockKind kind;
 }
 
 /// Защитник поймал пас соперника и сразу получил владение.

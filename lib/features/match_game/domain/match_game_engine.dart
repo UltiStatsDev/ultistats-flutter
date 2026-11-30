@@ -205,35 +205,20 @@ class MatchGameEngine {
     );
   }
 
-  MatchGameTransition? _block(
-    MatchGameState current,
-    BlockAction action,
-  ) {
+  MatchGameTransition? _block(MatchGameState current, BlockAction action) {
     if (current is! GameStatePlaying) return null;
     if (!_isOpponentPlayer(current, action.blocker.participantId)) {
       return null;
     }
 
-    final fromId = current.currentThrower.participantId;
-    final toId = action.blocker.participantId;
-    final event = switch (action.kind) {
-      BlockKind.unspecified => Event2.block(
-        participantId: fromId,
-        toParticipantId: toId,
-      ),
-      BlockKind.marker => Event2.blockMarker(
-        participantId: fromId,
-        toParticipantId: toId,
-      ),
-      BlockKind.field => Event2.blockField(
-        participantId: fromId,
-        toParticipantId: toId,
-      ),
-    };
-
     return MatchGameTransition(
       state: _pickupState(current.opponentTeam, current),
-      events: [event],
+      events: [
+        Event2.block(
+          participantId: current.currentThrower.participantId,
+          toParticipantId: action.blocker.participantId,
+        ),
+      ],
     );
   }
 

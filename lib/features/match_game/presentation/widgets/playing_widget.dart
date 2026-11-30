@@ -4,7 +4,6 @@ import 'package:ultistats/features/match_game/domain/match_game_state.dart';
 import 'package:ultistats/features/match_game/domain/match_action.dart';
 import 'package:ultistats/features/match_game/presentation/providers/match_game_notifier.dart';
 import 'package:ultistats/features/match_game/presentation/widgets/common/active_team_widget.dart';
-import 'package:ultistats/features/match_game/presentation/widgets/common/block_selection_dialog.dart';
 import 'package:ultistats/features/match_game/presentation/widgets/common/event_button.dart';
 import 'package:ultistats/features/match_game/presentation/widgets/common/player_selection_dialog.dart';
 import 'package:ultistats/features/matches/domain/entities/match_participant.dart';
@@ -120,17 +119,16 @@ class PlayingWidget extends ConsumerWidget {
   }
 
   Future<void> _declareBlock(BuildContext context, WidgetRef ref) async {
-    final selection = await BlockSelectionDialog.show(
+    final blocker = await PlayerSelectionDialog.show(
       context,
+      title: "Кто заблокировал бросок?",
       players: state.opponentTeamLineup,
     );
-    if (selection == null || !context.mounted) return;
+    if (blocker == null || !context.mounted) return;
 
     ref
         .read(matchGameProvider(state.match).notifier)
-        .dispatch(
-          BlockAction(blocker: selection.blocker, kind: selection.kind),
-        );
+        .dispatch(BlockAction(blocker));
   }
 
   Future<void> _declareInterception(BuildContext context, WidgetRef ref) async {

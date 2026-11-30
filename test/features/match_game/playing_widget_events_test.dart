@@ -99,7 +99,7 @@ void main() {
     }
   });
 
-  testWidgets('блок выбирается в диалоге вместе с видом', (tester) async {
+  testWidgets('блок выбирается в общем диалоге игроков', (tester) async {
     final fixture = await _Fixture.create(tester);
     try {
       fixture.startPlaying();
@@ -110,16 +110,15 @@ void main() {
       await tester.pump();
 
       expect(find.text('Кто заблокировал бросок?'), findsOneWidget);
+      expect(find.text('Маркер'), findsNothing);
 
-      await tester.tap(find.text('Маркер'));
-      await tester.pump();
       await tester.tap(find.text('a2 #2'));
       await tester.pump();
       await tester.pump();
 
       expect(
         fixture.events.map((event) => event.type),
-        contains(EventType.BLOCK_MARKER),
+        contains(EventType.BLOCK),
       );
       expect(fixture.state, isA<GameStateTakerSelection>());
     } finally {
@@ -148,8 +147,8 @@ void main() {
       await fixture.showScreen(tester);
       await tester.pump();
 
-      expect(find.text('Брик от a1'), findsOneWidget);
-      await tester.tap(find.text('BRICK'));
+      expect(find.widgetWithText(FilledButton, 'BRICK'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'BRICK'));
       await tester.pump();
       await tester.pump();
 
@@ -157,7 +156,7 @@ void main() {
         fixture.events.map((event) => event.type),
         contains(EventType.BRICK),
       );
-      expect(find.text('Брик от a1'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'BRICK'), findsNothing);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       fixture.container.dispose();
