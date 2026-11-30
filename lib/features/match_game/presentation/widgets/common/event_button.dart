@@ -20,7 +20,7 @@ class EventButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.all(16.0),
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
           child: Text(text, style: theme.textTheme.labelSmall),
         ),
       ),
