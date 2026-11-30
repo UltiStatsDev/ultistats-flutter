@@ -58,6 +58,7 @@ class TakerSelectionWidget extends ConsumerWidget {
               child: const Text("BRICK"),
             ),
           ),
+          SizedBox(height: 8),
         ],
       ],
     );

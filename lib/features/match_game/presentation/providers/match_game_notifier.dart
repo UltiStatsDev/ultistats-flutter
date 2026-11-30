@@ -24,11 +24,6 @@ class MatchGameNotifier extends _$MatchGameNotifier {
   /// Живёт только до одной отмены.
   ({MatchGameState state, Future<bool>? sent})? _undoPoint;
 
-  /// Пока отмена ждёт ответа сервера, новые действия запрещены: иначе событие
-  /// встанет в очередь между отменяемым событием и запросом отмены, и отмена
-  /// удалит уже его.
-  bool _isUndoing = false;
-
   @override
   MatchGameState build(MatchDetail match) {
     final initialElapsed = match.startedAt != null
@@ -45,8 +40,8 @@ class MatchGameNotifier extends _$MatchGameNotifier {
   }
 
   /// Можно ли отменить последнее действие. Отмена доступна только один раз:
-  /// после успешного отката предыдущее состояние очищается.
-  bool get canUndo => _undoPoint != null && !_isUndoing;
+  /// после отката предыдущее состояние очищается.
+  bool get canUndo => _undoPoint != null;
 
   /// Единственная точка изменения состояния игры.
   ///
@@ -54,16 +49,7 @@ class MatchGameNotifier extends _$MatchGameNotifier {
   /// [UndoLastAction] движок не обрабатывает — его перехватывает нотифаер.
   void dispatch(MatchAction action) {
     if (action is UndoLastAction) {
-      unawaited(undo());
-      return;
-    }
-
-    if (_isUndoing) {
-      log(
-        "Ignoring ${action.runtimeType} while undo is in progress",
-        name: runtimeType.toString(),
-        level: AppLogLevel.warning,
-      );
+      undo();
       return;
     }
 
@@ -104,80 +90,35 @@ class MatchGameNotifier extends _$MatchGameNotifier {
     }
   }
 
-  /// Откатывает последнее действие и, если оно создало событие, удаляет это
-  /// событие на сервере.
+  /// Откатывает последнее действие.
   ///
-  /// Возвращает `true`, если состояние удалось откатить.
-  Future<bool> undo() async {
+  /// Состояние меняется сразу, не дожидаясь сети: удаление события встаёт в
+  /// очередь после его отправки, поэтому сервер догоняет отмену в фоне.
+  /// Возвращает `true`, если было что откатывать.
+  bool undo() {
     final point = _undoPoint;
-    if (point == null || _isUndoing) return false;
+    if (point == null) return false;
 
     final matchId = state.match.id;
-    final queue = ref.read(matchEventQueueProvider);
+    final sent = point.sent;
 
-    _isUndoing = true;
     _undoPoint = null;
+    state = point.state;
 
-    log(
-      "Undoing ${state.runtimeType} -> ${point.state.runtimeType} "
-      "for match $matchId",
-      name: runtimeType.toString(),
-    );
-
-    try {
-      final sent = point.sent;
-      if (sent != null) {
-        // Если событие не дошло до сервера, undo удалил бы предыдущее
-        // (успешно отправленное) событие, поэтому откатываем только локально.
-        if (await sent) {
-          if (!await queue.enqueueUndo(matchId)) {
-            throw StateError('Failed to undo last event of match $matchId');
-          }
-
-          log(
-            "Removed last event of match $matchId",
-            name: runtimeType.toString(),
-          );
-        } else {
-          log(
-            "Last event of match $matchId was not sent, undoing locally only",
-            name: runtimeType.toString(),
-            level: AppLogLevel.warning,
-          );
-        }
-      }
-
-      if (!ref.mounted) return false;
-
-      state = point.state;
-      log("Undid last action for match $matchId", name: runtimeType.toString());
-      return true;
-    } catch (e, st) {
-      log(
-        "Error while undo",
-        error: e,
-        stackTrace: st,
-        name: runtimeType.toString(),
+    if (sent != null) {
+      // Задача встаёт в очередь сразу после отправки события. Даже если
+      // пользователь тут же сделает новое действие, удалится именно это
+      // событие, а не следующее.
+      unawaited(
+        ref.read(matchEventQueueProvider).enqueueUndoIfSent(matchId, sent),
       );
-
-      // Оставляем возможность повторить отмену.
-      _undoPoint = point;
-      return false;
-    } finally {
-      _isUndoing = false;
     }
+
+    log("Undid last action for match $matchId", name: runtimeType.toString());
+    return true;
   }
 
   Future<void> finishMatch() async {
-    if (_isUndoing) {
-      log(
-        "Ignoring finishMatch while undo is in progress",
-        name: runtimeType.toString(),
-        level: AppLogLevel.warning,
-      );
-      return;
-    }
-
     final currentState = state;
     if (currentState is! GameStateLineupSelection) {
       log(
