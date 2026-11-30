@@ -78,6 +78,12 @@ class MatchGameEngine {
       return null;
     }
 
+    // После гола пуллит только забившая команда.
+    final pullingTeamId = current.pullingTeamId;
+    if (pullingTeamId != null && action.pullingTeamId != pullingTeamId) {
+      return null;
+    }
+
     final team1 = current.match.teams[0];
     final team2 = current.match.teams[1];
 
@@ -261,7 +267,11 @@ class MatchGameEngine {
     final updatedMatch = _addPoint(current.match, current.opponentTeam.id);
 
     return MatchGameTransition(
-      state: _nextPointState(current, updatedMatch),
+      state: _nextPointState(
+        current,
+        updatedMatch,
+        pullingTeamId: current.opponentTeam.id,
+      ),
       events: [
         Event2.callahan(
           participantId: current.currentThrower.participantId,
@@ -281,7 +291,11 @@ class MatchGameEngine {
     final updatedMatch = _addPoint(current.match, current.activeTeam.id);
 
     return MatchGameTransition(
-      state: _nextPointState(current, updatedMatch),
+      state: _nextPointState(
+        current,
+        updatedMatch,
+        pullingTeamId: current.activeTeam.id,
+      ),
       events: [
         Event2.goal(
           participantId: current.currentThrower.participantId,
@@ -398,10 +412,13 @@ class MatchGameEngine {
   }
 
   /// Возвращает выбор состава для следующего поинта, сохраняя составы команд.
+  ///
+  /// [pullingTeamId] — команда, забившая гол: она же выполняет следующий пулл.
   GameStateLineupSelection _nextPointState(
     GameStatePlaying current,
-    MatchDetail updatedMatch,
-  ) {
+    MatchDetail updatedMatch, {
+    required String pullingTeamId,
+  }) {
     final team1Id = current.match.teams[0].id;
     final isTeam1Active = current.activeTeam.id == team1Id;
 
@@ -416,6 +433,7 @@ class MatchGameEngine {
       match: updatedMatch,
       team1SelectedIds: _playerIds(team1Lineup),
       team2SelectedIds: _playerIds(team2Lineup),
+      pullingTeamId: pullingTeamId,
     );
   }
 }

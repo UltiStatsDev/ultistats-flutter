@@ -168,6 +168,32 @@ void main() {
 
       expect(result, isNull);
     });
+
+    test('пуллить может только забившая команда', () {
+      final state = GameStateLineupSelection(
+        match: _match(),
+        team1SelectedIds: {'a1', 'a2'},
+        team2SelectedIds: {'b1', 'b2'},
+        pullingTeamId: 'team-2',
+      );
+
+      expect(
+        _engine.apply(
+          state,
+          const ConfirmLineupAction(pullingTeamId: 'team-1'),
+        ),
+        isNull,
+      );
+
+      final result = _engine.apply(
+        state,
+        const ConfirmLineupAction(pullingTeamId: 'team-2'),
+      )!;
+      expect(
+        (result.state as GameStatePullerSelection).activeTeam.id,
+        'team-2',
+      );
+    });
   });
 
   group('игровой поток', () {
@@ -226,6 +252,8 @@ void main() {
       expect(next.match.teams[1].score, 1);
       expect(next.team1SelectedIds, {'a1', 'a2'});
       expect(next.team2SelectedIds, {'b1', 'b2'});
+      // Забившая команда пуллит следующей.
+      expect(next.pullingTeamId, 'team-2');
       expect(result.events.single.type, EventType.GOAL);
     });
   });
@@ -307,6 +335,8 @@ void main() {
       expect(next.match.teams[1].score, 0);
       expect(next.team1SelectedIds, {'a1', 'a2'});
       expect(next.team2SelectedIds, {'b1', 'b2'});
+      // Кэллахан забила защита — она же и пуллит.
+      expect(next.pullingTeamId, 'team-1');
       expect(result.events.single.type, EventType.CALLAHAN);
     });
 

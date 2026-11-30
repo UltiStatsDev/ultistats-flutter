@@ -46,6 +46,9 @@ class LineupSelectionWidget extends ConsumerWidget {
                   teamIndex: 0,
                   notifier: notifier,
                   isBothReady: isBothLineupsReady,
+                  canPull:
+                      state.pullingTeamId == null ||
+                      state.pullingTeamId == team1.id,
                 ),
                 const SizedBox(height: 16),
                 _buildTeamLineup(
@@ -55,6 +58,9 @@ class LineupSelectionWidget extends ConsumerWidget {
                   teamIndex: 1,
                   notifier: notifier,
                   isBothReady: isBothLineupsReady,
+                  canPull:
+                      state.pullingTeamId == null ||
+                      state.pullingTeamId == team2.id,
                 ),
                 const SizedBox(height: 32),
               ],
@@ -72,6 +78,7 @@ class LineupSelectionWidget extends ConsumerWidget {
     required int teamIndex,
     required MatchGameNotifier notifier,
     required bool isBothReady,
+    required bool canPull,
   }) {
     final theme = Theme.of(context);
     final playersPerTeam = notifier.match.playersPerTeam;
@@ -141,7 +148,7 @@ class LineupSelectionWidget extends ConsumerWidget {
         SizedBox(
           width: double.infinity,
           child: FilledButton(
-            onPressed: isBothReady
+            onPressed: isBothReady && canPull
                 ? () => notifier.dispatch(
                     ConfirmLineupAction(pullingTeamId: team.id),
                   )

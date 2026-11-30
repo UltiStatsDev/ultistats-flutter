@@ -186,6 +186,37 @@ void main() {
       fixture.container.dispose();
     }
   });
+
+  testWidgets('после гола пуллит только забившая команда', (tester) async {
+    final fixture = await _Fixture.create(tester);
+    try {
+      fixture.startPlaying();
+      final playing = fixture.state as GameStatePlaying;
+      fixture.game.dispatch(ScoreGoalAction(playing.activeTeamLineup.first));
+
+      await fixture.showScreen(tester);
+      await tester.pump();
+
+      final lineup = fixture.state as GameStateLineupSelection;
+      expect(lineup.pullingTeamId, playing.activeTeam.id);
+
+      final pullButtons = tester
+          .widgetList<FilledButton>(find.widgetWithText(FilledButton, 'PULL'))
+          .toList();
+      expect(pullButtons, hasLength(2));
+      // Составы идут в порядке команд: первая не забивала, вторая забила.
+      expect(pullButtons[0].onPressed, isNull);
+      expect(pullButtons[1].onPressed, isNotNull);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'PULL').last);
+      await tester.pump();
+      final puller = fixture.state as GameStatePullerSelection;
+      expect(puller.activeTeam.id, playing.activeTeam.id);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.container.dispose();
+    }
+  });
 }
 
 /// Рядок игрока, внутри которого стоят его кнопки действий.
