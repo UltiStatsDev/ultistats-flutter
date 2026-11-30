@@ -77,12 +77,10 @@ class PlayingWidget extends ConsumerWidget {
   ) {
     return [
       EventButton(
-        compact: true,
         onPressed: () => notifier.dispatch(PassToAction(player)),
         text: "PASS",
       ),
       EventButton(
-        compact: true,
         onPressed: () => notifier.dispatch(ScoreGoalAction(player)),
         text: "GOAL",
       ),
@@ -96,24 +94,17 @@ class PlayingWidget extends ConsumerWidget {
   ) {
     return [
       EventButton(
-        compact: true,
         onPressed: () => notifier.dispatch(const ThrowAwayAction()),
         text: "THROW",
       ),
+      EventButton(onPressed: () => _declareBlock(context, ref), text: "BLOCK"),
       EventButton(
-        compact: true,
-        onPressed: () => _declareBlock(context, ref),
-        text: "BLOCK",
-      ),
-      EventButton(
-        compact: true,
         onPressed: () => _declareInterception(context, ref),
-        text: "INTERCEPT",
+        text: "INT",
       ),
       EventButton(
-        compact: true,
         onPressed: () => _declareCallahan(context, ref),
-        text: "CALLAHAN",
+        text: "CALL",
       ),
     ];
   }

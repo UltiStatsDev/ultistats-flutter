@@ -29,7 +29,7 @@ void main() {
       final thrower = (fixture.state as GameStatePlaying).currentThrower;
       final throwerRow = _rowOf(tester, thrower.displayName);
 
-      for (final label in ['THROW', 'BLOCK', 'INTERCEPT', 'CALLAHAN']) {
+      for (final label in ['THROW', 'BLOCK', 'INT', 'CALL']) {
         expect(
           find.descendant(of: throwerRow, matching: find.text(label)),
           findsOneWidget,
@@ -59,6 +59,30 @@ void main() {
     }
   });
 
+  testWidgets('на маленьком экране кнопки действий не ломают вёрстку', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final fixture = await _Fixture.create(tester);
+    try {
+      fixture.startPlaying();
+      await fixture.showScreen(tester);
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      for (final label in ['THROW', 'BLOCK', 'INT', 'CALL']) {
+        expect(find.text(label), findsOneWidget);
+      }
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.container.dispose();
+    }
+  });
+
   testWidgets('перехват выбирается в диалоге и передаёт владение', (
     tester,
   ) async {
@@ -69,7 +93,7 @@ void main() {
       await tester.pump();
 
       final before = fixture.state as GameStatePlaying;
-      await tester.tap(find.text('INTERCEPT'));
+      await tester.tap(find.text('INT'));
       await tester.pump();
 
       expect(find.text('Кто перехватил пас?'), findsOneWidget);
