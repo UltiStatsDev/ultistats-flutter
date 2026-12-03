@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ultistats/features/match_game/data/match_event_queue.dart';
+import 'package:ultistats/features/match_game/data/match_session.dart';
+import 'package:ultistats/features/match_game/data/match_session_store_factory.dart';
 import 'package:ultistats/features/matches/domain/entities/event.dart';
 import 'package:ultistats/features/matches/domain/params/create_event_params.dart';
 import 'package:ultistats/features/matches/domain/params/update_event_params.dart';
@@ -10,6 +12,21 @@ import 'package:ultistats/features/matches/domain/repositories/match_events_repo
 
 void main() {
   group('MatchEventQueue', () {
+    MatchEventQueue createQueue(
+      _FakeEventsRepository repository, {
+      List<Duration> retryDelays = const [
+        Duration(milliseconds: 300),
+        Duration(seconds: 1),
+        Duration(seconds: 3),
+      ],
+    }) {
+      return MatchEventQueue(
+        repository,
+        createMatchSessionStore(null),
+        retryDelays: retryDelays,
+      );
+    }
+
     test('отправляет события одного матча строго по порядку', () async {
       final started = <Event>[];
       final firstSend = Completer<void>();
@@ -21,7 +38,7 @@ void main() {
           }
         },
       );
-      final queue = MatchEventQueue(repository);
+      final queue = createQueue(repository);
 
       final first = Event1.pickup(participantId: 'p-1');
       final second = Event1.pickup(participantId: 'p-2');
@@ -51,7 +68,7 @@ void main() {
           }
         },
       );
-      final queue = MatchEventQueue(repository);
+      final queue = createQueue(repository);
 
       queue.enqueue('match-1', Event1.pickup(participantId: 'p-1'));
       queue.enqueue('match-2', Event1.pickup(participantId: 'p-2'));
@@ -76,10 +93,7 @@ void main() {
           }
         },
       );
-      final queue = MatchEventQueue(
-        repository,
-        retryDelays: const [Duration.zero],
-      );
+      final queue = createQueue(repository, retryDelays: const [Duration.zero]);
 
       final event = Event1.pickup(participantId: 'p-1');
       queue.enqueue('match-1', event);
@@ -99,10 +113,7 @@ void main() {
           }
         },
       );
-      final queue = MatchEventQueue(
-        repository,
-        retryDelays: const [Duration.zero],
-      );
+      final queue = createQueue(repository, retryDelays: const [Duration.zero]);
 
       queue.enqueue('match-1', Event1.pickup(participantId: 'p-1'));
       await queue.drain('match-1');
@@ -118,10 +129,7 @@ void main() {
           throw _badResponse(400);
         },
       );
-      final queue = MatchEventQueue(
-        repository,
-        retryDelays: const [Duration.zero],
-      );
+      final queue = createQueue(repository, retryDelays: const [Duration.zero]);
 
       queue.enqueue('match-1', Event1.pickup(participantId: 'p-1'));
       await queue.drain('match-1');
@@ -131,7 +139,7 @@ void main() {
     });
 
     test('drain на пустой очереди завершается сразу', () async {
-      final queue = MatchEventQueue(_FakeEventsRepository());
+      final queue = createQueue(_FakeEventsRepository());
 
       await expectLater(queue.drain('match-1'), completes);
     });
@@ -148,19 +156,19 @@ void main() {
         },
         onUndo: (matchId) async => calls.add('undo:$matchId'),
       );
-      final queue = MatchEventQueue(repository);
+      final queue = createQueue(repository);
 
       final first = queue.enqueue(
         'match-1',
         Event1.pickup(participantId: 'p-1'),
       );
-      final undo = queue.enqueueUndo('match-1');
+      final undo = queue.enqueueUndo('match-1', first.opId);
 
       await Future<void>.delayed(Duration.zero);
       expect(calls, ['event:PICKUP']);
 
       firstSend.complete();
-      expect(await first, isTrue);
+      expect(await first.sent, isTrue);
       expect(await undo, isTrue);
       expect(calls, ['event:PICKUP', 'undo:match-1']);
     });
@@ -168,45 +176,49 @@ void main() {
     test('отмена не повторяется при ошибке', () async {
       var attempts = 0;
       final repository = _FakeEventsRepository(
+        onAdd: (_) async {},
         onUndo: (_) async {
           attempts++;
           throw _networkError();
         },
       );
-      final queue = MatchEventQueue(
-        repository,
-        retryDelays: const [Duration.zero],
-      );
-
-      expect(await queue.enqueueUndo('match-1'), isFalse);
-      expect(attempts, 1);
-    });
-
-    test('условная отмена удаляет событие после его отправки', () async {
-      final calls = <String>[];
-      final repository = _FakeEventsRepository(
-        onAdd: (params) async => calls.add('event:${params.event.type.name}'),
-        onUndo: (matchId) async => calls.add('undo:$matchId'),
-      );
-      final queue = MatchEventQueue(repository);
+      final queue = createQueue(repository, retryDelays: const [Duration.zero]);
 
       final sent = queue.enqueue(
         'match-1',
         Event1.pickup(participantId: 'p-1'),
       );
-      final undo = queue.enqueueUndoIfSent('match-1', sent);
+      await queue.drain('match-1');
+
+      expect(await queue.enqueueUndo('match-1', sent.opId), isFalse);
+      expect(attempts, 1);
+    });
+
+    test('отмена удаляет событие после его отправки', () async {
+      final calls = <String>[];
+      final repository = _FakeEventsRepository(
+        onAdd: (params) async => calls.add('event:${params.event.type.name}'),
+        onUndo: (matchId) async => calls.add('undo:$matchId'),
+      );
+      final queue = createQueue(repository);
+
+      final sent = queue.enqueue(
+        'match-1',
+        Event1.pickup(participantId: 'p-1'),
+      );
+      final undo = queue.enqueueUndo('match-1', sent.opId);
 
       expect(await undo, isTrue);
       expect(calls, ['event:PICKUP', 'undo:match-1']);
     });
 
-    test('условная отмена пропускается, если событие не отправилось', () async {
+    test('отмена пропускается, если событие не отправилось', () async {
       var undoAttempts = 0;
       final repository = _FakeEventsRepository(
         onAdd: (_) async => throw _networkError(),
         onUndo: (_) async => undoAttempts++,
       );
-      final queue = MatchEventQueue(
+      final queue = createQueue(
         repository,
         retryDelays: const [Duration.zero, Duration.zero],
       );
@@ -215,11 +227,90 @@ void main() {
         'match-1',
         Event1.pickup(participantId: 'p-1'),
       );
-      final undo = queue.enqueueUndoIfSent('match-1', sent);
+      final undo = queue.enqueueUndo('match-1', sent.opId);
 
-      expect(await sent, isFalse);
+      expect(await sent.sent, isFalse);
       expect(await undo, isFalse);
       expect(undoAttempts, 0);
+    });
+
+    test('restore досылает события и отмены после перезапуска', () async {
+      final calls = <String>[];
+      final repository = _FakeEventsRepository(
+        onAdd: (params) async => calls.add('event:${params.event.type.name}'),
+        onUndo: (matchId) async => calls.add('undo:$matchId'),
+      );
+      final store = createMatchSessionStore(null);
+
+      store.save(
+        'match-1',
+        MatchSession(
+          ops: [
+            SendEventOp(
+              id: 'op-1',
+              event: Event1.pickup(participantId: 'p-1'),
+            ),
+            const UndoEventOp(id: 'op-2', targetId: 'op-1'),
+          ],
+        ),
+      );
+
+      final queue = MatchEventQueue(repository, store);
+      await queue.restore('match-1');
+
+      expect(calls, ['event:PICKUP', 'undo:match-1']);
+      expect(store.read('match-1')!.ops, isEmpty);
+    });
+
+    test('restore не отправляет подтверждённые события повторно', () async {
+      final repository = _FakeEventsRepository();
+      final store = createMatchSessionStore(null);
+
+      store.save(
+        'match-1',
+        MatchSession(
+          ops: [
+            SendEventOp(
+              id: 'op-1',
+              event: Event1.pickup(participantId: 'p-1'),
+              sent: true,
+            ),
+          ],
+        ),
+      );
+
+      final queue = MatchEventQueue(repository, store);
+      await queue.restore('match-1');
+
+      expect(repository.added, isEmpty);
+    });
+
+    test('restore пропускает отмену, если событие не отправилось', () async {
+      var undoAttempts = 0;
+      final repository = _FakeEventsRepository(
+        onUndo: (_) async => undoAttempts++,
+      );
+      final store = createMatchSessionStore(null);
+
+      store.save(
+        'match-1',
+        MatchSession(
+          ops: [
+            SendEventOp(
+              id: 'op-1',
+              event: Event1.pickup(participantId: 'p-1'),
+              failed: true,
+            ),
+            const UndoEventOp(id: 'op-2', targetId: 'op-1'),
+          ],
+        ),
+      );
+
+      final queue = MatchEventQueue(repository, store);
+      await queue.restore('match-1');
+
+      expect(undoAttempts, 0);
+      expect(store.read('match-1')!.ops, isEmpty);
     });
   });
 }

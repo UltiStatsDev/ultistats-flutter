@@ -25,6 +25,20 @@ class MatchTeamModel {
   factory MatchTeamModel.fromJson(Map<String, dynamic> json) =>
       _$MatchTeamModelFromJson(json);
 
+  /// Снимок команды для локального восстановления сессии.
+  factory MatchTeamModel.fromEntity(MatchTeam team) {
+    return MatchTeamModel(
+      teamId: team.id,
+      teamName: team.name,
+      teamScore: team.score,
+      participants: team.participants
+          .map(MatchParticipantModel.fromEntity)
+          .toList(),
+      city: team.city,
+      photoUrl: team.photoUrl,
+    );
+  }
+
   Map<String, dynamic> toJson() => _$MatchTeamModelToJson(this);
 
   MatchTeam toEntity() {

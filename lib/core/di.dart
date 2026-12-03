@@ -30,6 +30,8 @@ import 'package:ultistats/features/matches/data/repositories/matches_repository_
 import 'package:ultistats/features/matches/data/repositories/match_events_repository_impl.dart';
 import 'package:ultistats/features/matches/data/repositories/match_statistics_repository_impl.dart';
 import 'package:ultistats/features/match_game/data/match_event_queue.dart';
+import 'package:ultistats/features/match_game/data/match_session_store.dart';
+import 'package:ultistats/features/match_game/data/match_session_store_factory.dart';
 
 const _requestStartKey = 'requestStartedAt';
 
@@ -189,6 +191,13 @@ final matchStatisticsRepositoryProvider = Provider<MatchStatisticsRepository>((
 // Сервисы
 // =============================================================================
 
+final matchSessionStoreProvider = Provider<MatchSessionStore>((ref) {
+  return createMatchSessionStore(AppStorage.supportDirectory);
+});
+
 final matchEventQueueProvider = Provider<MatchEventQueue>((ref) {
-  return MatchEventQueue(ref.read(matchEventsRepositoryProvider));
+  return MatchEventQueue(
+    ref.read(matchEventsRepositoryProvider),
+    ref.read(matchSessionStoreProvider),
+  );
 });

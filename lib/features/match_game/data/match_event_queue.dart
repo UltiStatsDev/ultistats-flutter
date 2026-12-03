@@ -2,9 +2,24 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:ultistats/core/logging/app_logger.dart';
+import 'package:ultistats/features/match_game/data/match_session.dart';
+import 'package:ultistats/features/match_game/data/match_session_store.dart';
 import 'package:ultistats/features/matches/domain/entities/event.dart';
 import 'package:ultistats/features/matches/domain/params/create_event_params.dart';
 import 'package:ultistats/features/matches/domain/repositories/match_events_repository.dart';
+
+/// Ссылка на поставленное в очередь событие.
+class MatchEventHandle {
+  const MatchEventHandle({required this.opId, required this.sent});
+
+  /// Идентификатор операции в сохранённой сессии.
+  ///
+  /// По нему отмена находит событие даже после перезапуска приложения.
+  final String opId;
+
+  /// Завершается, когда событие отправлено или окончательно провалилось.
+  final Future<bool> sent;
+}
 
 /// Последовательная отправка событий матча на сервер.
 ///
@@ -12,15 +27,15 @@ import 'package:ultistats/features/matches/domain/repositories/match_events_repo
 /// очередь: следующий запрос стартует только после завершения предыдущего,
 /// поэтому ответы не могут обогнать друг друга.
 ///
-/// Отмена последнего события ставится в ту же очередь: на сервер она уходит
-/// после всех уже поставленных событий, поэтому удаляется именно последнее из
-/// них.
+/// Очередь сохраняется в [MatchSessionStore]. После перезапуска приложения
+/// неотправленные события и отмены досылаются заново в исходном порядке.
 ///
 /// Очередь живёт в провайдере уровня приложения, поэтому переживает
 /// пересоздание notifier-а экрана матча.
 class MatchEventQueue {
   MatchEventQueue(
-    this._repository, {
+    this._repository,
+    this._store, {
     int maxAttempts = 3,
     List<Duration> retryDelays = const [
       Duration(milliseconds: 300),
@@ -31,6 +46,7 @@ class MatchEventQueue {
        _retryDelays = retryDelays;
 
   final MatchEventsRepository _repository;
+  final MatchSessionStore _store;
 
   final int _maxAttempts;
   final List<Duration> _retryDelays;
@@ -38,64 +54,72 @@ class MatchEventQueue {
   /// Хвост очереди для каждого матча: разные матчи не блокируют друг друга.
   final Map<String, Future<void>> _tails = {};
 
+  /// Операции, уже поставленные в очередь в этом запуске приложения.
+  ///
+  /// Защищает от повторной отправки, если [restore] вызовут несколько раз.
+  final Set<String> _scheduledOpIds = {};
+
+  var _sequence = 0;
+
   /// Ставит событие в очередь. Запрос уйдёт после всех предыдущих событий
   /// этого матча.
-  ///
-  /// Возвращает `true`, если событие в итоге ушло на сервер, и `false`, если
-  /// все попытки провалились. Это позволяет отмене понять, можно ли откатывать
-  /// событие на сервере.
-  Future<bool> enqueue(String matchId, Event event) {
+  MatchEventHandle enqueue(String matchId, Event event) {
     log(
       'Enqueued ${event.type.name} event of match $matchId',
       name: 'MatchEventQueue',
       level: AppLogLevel.debug,
     );
 
-    return _enqueue(matchId, () => _sendWithRetry(matchId, event));
+    final op = SendEventOp(id: _newOpId(), event: event);
+    _appendOp(matchId, op);
+    _scheduledOpIds.add(op.id);
+
+    final sent = _enqueue(matchId, () => _processSend(matchId, op.id, event));
+    return MatchEventHandle(opId: op.id, sent: sent);
   }
 
   /// Ставит в очередь удаление последнего события матча.
   ///
   /// Запрос уйдёт после всех уже поставленных событий этого матча, поэтому на
-  /// сервере удалится именно последнее из них.
+  /// сервере удалится именно последнее из них. Удаление выполняется, только
+  /// если [targetOpId] действительно дошёл до сервера.
   ///
   /// Повторов нет: v1 undo не идемпотентен, и повтор после потерянного ответа
   /// удалил бы ещё одно событие. Возвращает `true`, если событие удалено.
-  Future<bool> enqueueUndo(String matchId) {
+  Future<bool> enqueueUndo(String matchId, String targetOpId) {
     log(
       'Enqueued undo of last event of match $matchId',
       name: 'MatchEventQueue',
       level: AppLogLevel.debug,
     );
 
-    return _enqueue(matchId, () => _undo(matchId));
+    final op = UndoEventOp(id: _newOpId(), targetId: targetOpId);
+    _appendOp(matchId, op);
+    _scheduledOpIds.add(op.id);
+
+    return _enqueue(matchId, () => _processUndo(matchId, op.id, targetOpId));
   }
 
-  /// Ставит в очередь удаление последнего события, но только если событие,
-  /// которое нужно удалить, действительно дошло до сервера.
+  /// Досылает операции, сохранённые до перезапуска приложения.
   ///
-  /// Нужно для мгновенной отмены: состояние откатывается сразу, а запрос
-  /// встаёт в очередь вслед за отправкой события. Если отправка провалилась,
-  /// удалять на сервере нечего — иначе отмена снесла бы предыдущее событие.
-  Future<bool> enqueueUndoIfSent(String matchId, Future<bool> sent) {
-    log(
-      'Enqueued undo of last event of match $matchId',
-      name: 'MatchEventQueue',
-      level: AppLogLevel.debug,
-    );
+  /// Вызывается при открытии матча до любых новых действий, чтобы новые
+  /// события встали в очередь после восстановленных.
+  Future<void> restore(String matchId) {
+    final ops = _store.read(matchId)?.ops ?? const <MatchSessionOp>[];
 
-    return _enqueue(matchId, () async {
-      if (!await sent) {
-        log(
-          'Skipped undo of match $matchId: last event was not sent',
-          name: 'MatchEventQueue',
-          level: AppLogLevel.warning,
-        );
-        return false;
+    for (final op in ops) {
+      switch (op) {
+        case SendEventOp():
+          if (op.sent || op.failed) continue;
+          if (!_scheduledOpIds.add(op.id)) continue;
+          _enqueue(matchId, () => _processSend(matchId, op.id, op.event));
+        case UndoEventOp():
+          if (!_scheduledOpIds.add(op.id)) continue;
+          _enqueue(matchId, () => _processUndo(matchId, op.id, op.targetId));
       }
+    }
 
-      return _undo(matchId);
-    });
+    return drain(matchId);
   }
 
   /// Добавляет задачу в хвост очереди матча и возвращает её результат.
@@ -132,6 +156,86 @@ class MatchEventQueue {
       await tail;
     } while (!identical(tail, _tails[matchId]));
   }
+
+  Future<bool> _processSend(String matchId, String opId, Event event) async {
+    final sent = await _sendWithRetry(matchId, event);
+
+    _scheduledOpIds.remove(opId);
+    _updateOps(matchId, (ops) {
+      return [
+        for (final op in ops)
+          if (op is SendEventOp && op.id == opId)
+            op.copyWith(sent: sent, failed: !sent)
+          else
+            op,
+      ];
+    });
+
+    return sent;
+  }
+
+  Future<bool> _processUndo(
+    String matchId,
+    String undoOpId,
+    String targetId,
+  ) async {
+    final target = _findSendOp(matchId, targetId);
+    var undone = false;
+
+    if (target != null && target.sent) {
+      undone = await _undo(matchId);
+    } else {
+      log(
+        'Skipped undo of match $matchId: last event was not sent',
+        name: 'MatchEventQueue',
+        level: AppLogLevel.warning,
+      );
+    }
+
+    _scheduledOpIds
+      ..remove(undoOpId)
+      ..remove(targetId);
+    _updateOps(
+      matchId,
+      (ops) => [
+        for (final op in ops)
+          if (op.id != undoOpId && op.id != targetId) op,
+      ],
+    );
+
+    return undone;
+  }
+
+  void _appendOp(String matchId, MatchSessionOp op) {
+    _updateOps(matchId, (ops) => [...ops, op]);
+  }
+
+  void _updateOps(
+    String matchId,
+    List<MatchSessionOp> Function(List<MatchSessionOp> ops) update,
+  ) {
+    final session = _store.read(matchId) ?? MatchSession();
+    _store.save(
+      matchId,
+      MatchSession(
+        state: session.state,
+        undoState: session.undoState,
+        undoTargetOpId: session.undoTargetOpId,
+        ops: update(session.ops),
+      ),
+    );
+  }
+
+  SendEventOp? _findSendOp(String matchId, String opId) {
+    final ops = _store.read(matchId)?.ops ?? const <MatchSessionOp>[];
+    for (final op in ops) {
+      if (op is SendEventOp && op.id == opId) return op;
+    }
+    return null;
+  }
+
+  String _newOpId() =>
+      '${DateTime.now().microsecondsSinceEpoch}-${_sequence++}';
 
   Future<bool> _sendWithRetry(String matchId, Event event) async {
     final params = CreateEventParams(matchId: matchId, event: event);

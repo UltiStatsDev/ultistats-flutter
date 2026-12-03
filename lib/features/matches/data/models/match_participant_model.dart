@@ -26,6 +26,22 @@ class MatchParticipantModel {
   factory MatchParticipantModel.fromJson(Map<String, dynamic> json) =>
       _$MatchParticipantModelFromJson(json);
 
+  /// Снимок участника для локального восстановления сессии.
+  factory MatchParticipantModel.fromEntity(MatchParticipant participant) {
+    return MatchParticipantModel(
+      participantId: participant.participantId,
+      kind: switch (participant.kind) {
+        ParticipantKind.player => 'PLAYER',
+        ParticipantKind.unknown => 'UNKNOWN',
+      },
+      firstName: participant.firstName,
+      lastName: participant.lastName,
+      displayName: participant.displayName,
+      photoUrl: participant.photoUrl,
+      number: participant.number,
+    );
+  }
+
   Map<String, dynamic> toJson() => _$MatchParticipantModelToJson(this);
 
   MatchParticipant toEntity() {
@@ -36,7 +52,7 @@ class MatchParticipantModel {
       lastName: lastName,
       displayName: displayName,
       number: number,
-      photoUrl: photoUrl
+      photoUrl: photoUrl,
     );
   }
 }

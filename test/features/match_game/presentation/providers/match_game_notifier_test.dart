@@ -17,6 +17,9 @@ import 'package:ultistats/features/matches/domain/params/update_match_params.dar
 import 'package:ultistats/features/matches/domain/repositories/match_events_repository.dart';
 import 'package:ultistats/features/matches/domain/repositories/matches_repository.dart';
 import 'package:ultistats/features/match_game/presentation/providers/match_game_notifier.dart';
+import 'package:ultistats/features/match_game/data/match_session.dart';
+import 'package:ultistats/features/match_game/data/match_session_store.dart';
+import 'package:ultistats/features/match_game/data/match_session_store_factory.dart';
 import 'package:ultistats/features/match_game/domain/match_game_state.dart';
 import 'package:ultistats/features/match_game/domain/match_action.dart';
 import 'package:ultistats/features/match_game/presentation/providers/match_timer_notifier.dart';
@@ -174,12 +177,14 @@ void main() {
     );
   });
 
-  ProviderContainer createContainer() {
+  ProviderContainer createContainer({MatchSessionStore? sessionStore}) {
     final container = ProviderContainer(
       overrides: [
         matchTimerProvider.overrideWith2((matchId) => FakeMatchTimer()),
         matchEventsRepositoryProvider.overrideWithValue(eventsRepository),
         matchesRepositoryProvider.overrideWithValue(matchesRepository),
+        if (sessionStore != null)
+          matchSessionStoreProvider.overrideWithValue(sessionStore),
       ],
     );
     addTearDown(container.dispose);
@@ -564,6 +569,61 @@ void main() {
         container.read<MatchGameState>(matchGameProvider(match)),
         same(before),
       );
+    });
+
+    test('restores state and undo point after reopening the match', () async {
+      final store = createMatchSessionStore(null);
+      final first = createContainer(sessionStore: store);
+      final notifier = first.read(matchGameProvider(match).notifier);
+
+      final takerState = prepareTakerSelection(first, notifier);
+      notifier.dispatch(SelectTakerAction(takerState.activeTeamLineup[0]));
+      await drainEvents(first);
+
+      final second = createContainer(sessionStore: store);
+      final restored = second.read<MatchGameState>(matchGameProvider(match));
+
+      expect(restored, isA<GameStatePlaying>());
+      expect(
+        (restored as GameStatePlaying).currentThrower.participantId,
+        takerState.activeTeamLineup[0].participantId,
+      );
+
+      final restoredNotifier = second.read(matchGameProvider(match).notifier);
+      expect(restoredNotifier.canUndo, isTrue);
+      expect(restoredNotifier.undo(), isTrue);
+      expect(
+        second.read<MatchGameState>(matchGameProvider(match)),
+        isA<GameStateTakerSelection>(),
+      );
+    });
+
+    test('resends pending events restored from the saved session', () async {
+      final store = createMatchSessionStore(null);
+      store.save(
+        match.id,
+        MatchSession(
+          state: GameStateLineupSelection(match: match),
+          ops: [
+            SendEventOp(
+              id: 'op-pending',
+              event: Event1.pickup(participantId: 'p-3'),
+            ),
+          ],
+        ),
+      );
+
+      final container = createContainer(sessionStore: store);
+      expect(
+        container.read<MatchGameState>(matchGameProvider(match)),
+        isA<GameStateLineupSelection>(),
+      );
+
+      await drainEvents(container);
+
+      expect(eventsRepository.addedEvents.map((params) => params.event.type), [
+        EventType.PICKUP,
+      ]);
     });
   });
 }
