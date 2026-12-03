@@ -29,6 +29,24 @@ class MatchDetailModel {
   factory MatchDetailModel.fromJson(Map<String, dynamic> json) =>
       _$MatchDetailModelFromJson(json);
 
+  /// Снимок матча для локального восстановления сессии.
+  factory MatchDetailModel.fromEntity(MatchDetail match) {
+    return MatchDetailModel(
+      id: match.id,
+      teams: match.teams.map(MatchTeamModel.fromEntity).toList(),
+      eventCount: match.eventCount,
+      playersPerTeam: match.playersPerTeam,
+      plannedStartTimestamp: match.plannedStartTimestamp,
+      startedAt: match.startedAt,
+      endedAt: match.endedAt,
+      status: switch (match.status) {
+        MatchStatus.planned => 'PLANNED',
+        MatchStatus.inProgress => 'IN_PROGRESS',
+        MatchStatus.finished => 'FINISHED',
+      },
+    );
+  }
+
   Map<String, dynamic> toJson() => _$MatchDetailModelToJson(this);
 
   MatchDetail toEntity() {
