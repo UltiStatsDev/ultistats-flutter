@@ -68,12 +68,19 @@ GameStatePlaying _playing(MatchDetail match) {
   )!;
   final taker = _engine.apply(
     puller.state,
-    SelectPullerAction((puller.state as GameStatePullerSelection).activeTeamLineup.first),
+    SelectPullerAction(
+      (puller.state as GameStatePullerSelection).activeTeamLineup.first,
+    ),
   )!;
-  return _engine.apply(
-    taker.state,
-    SelectTakerAction((taker.state as GameStateTakerSelection).activeTeamLineup.first),
-  )!.state as GameStatePlaying;
+  return _engine
+          .apply(
+            taker.state,
+            SelectTakerAction(
+              (taker.state as GameStateTakerSelection).activeTeamLineup.first,
+            ),
+          )!
+          .state
+      as GameStatePlaying;
 }
 
 void main() {
@@ -85,17 +92,19 @@ void main() {
         state,
         const TogglePlayerAction(participantId: 'a1', teamIndex: 0),
       )!;
-      expect(
-        (added.state as GameStateLineupSelection).team1SelectedIds,
-        {'a1'},
-      );
+      expect((added.state as GameStateLineupSelection).team1SelectedIds, {
+        'a1',
+      });
       expect(added.events, isEmpty);
 
       final removed = _engine.apply(
         added.state,
         const TogglePlayerAction(participantId: 'a1', teamIndex: 0),
       )!;
-      expect((removed.state as GameStateLineupSelection).team1SelectedIds, isEmpty);
+      expect(
+        (removed.state as GameStateLineupSelection).team1SelectedIds,
+        isEmpty,
+      );
     });
 
     test('не превышает playersPerTeam', () {
@@ -159,6 +168,32 @@ void main() {
 
       expect(result, isNull);
     });
+
+    test('пуллить может только забившая команда', () {
+      final state = GameStateLineupSelection(
+        match: _match(),
+        team1SelectedIds: {'a1', 'a2'},
+        team2SelectedIds: {'b1', 'b2'},
+        pullingTeamId: 'team-2',
+      );
+
+      expect(
+        _engine.apply(
+          state,
+          const ConfirmLineupAction(pullingTeamId: 'team-1'),
+        ),
+        isNull,
+      );
+
+      final result = _engine.apply(
+        state,
+        const ConfirmLineupAction(pullingTeamId: 'team-2'),
+      )!;
+      expect(
+        (result.state as GameStatePullerSelection).activeTeam.id,
+        'team-2',
+      );
+    });
   });
 
   group('игровой поток', () {
@@ -204,19 +239,6 @@ void main() {
       expect(event.toParticipantId, receiver.participantId);
     });
 
-    test('перехват переключает активную команду', () {
-      final playing = _playing(_match());
-
-      final result = _engine.apply(
-        playing,
-        const DeclareTurnoverAction(),
-      )!;
-      final next = result.state as GameStateTakerSelection;
-
-      expect(next.activeTeam.id, playing.opponentTeam.id);
-      expect(result.events.single.type, EventType.INCOMPLETE_PASS);
-    });
-
     test('гол увеличивает счёт и возвращает к выбору состава', () {
       final playing = _playing(_match());
 
@@ -230,7 +252,131 @@ void main() {
       expect(next.match.teams[1].score, 1);
       expect(next.team1SelectedIds, {'a1', 'a2'});
       expect(next.team2SelectedIds, {'b1', 'b2'});
+      // Забившая команда пуллит следующей.
+      expect(next.pullingTeamId, 'team-2');
       expect(result.events.single.type, EventType.GOAL);
+    });
+  });
+
+  group('события защиты и потери', () {
+    test('throwaway освобождает диск и переводит подбор сопернику', () {
+      final playing = _playing(_match());
+
+      final result = _engine.apply(playing, const ThrowAwayAction())!;
+      final next = result.state as GameStateTakerSelection;
+
+      expect(next.activeTeam.id, playing.opponentTeam.id);
+      expect(next.activeTeamLineup, playing.opponentTeamLineup);
+      expect(next.pullPuller, isNull);
+      final event = result.events.single as Event1;
+      expect(event.type, EventType.INCOMPLETE_PASS);
+      expect(event.participantId, playing.currentThrower.participantId);
+    });
+
+    test('пас самому себе и сопернику недопустим', () {
+      final playing = _playing(_match());
+
+      expect(
+        _engine.apply(playing, PassToAction(playing.currentThrower)),
+        isNull,
+      );
+      expect(
+        _engine.apply(playing, PassToAction(playing.opponentTeamLineup.first)),
+        isNull,
+      );
+    });
+
+    test('блок создаёт событие BLOCK и освобождает диск', () {
+      final playing = _playing(_match());
+      final defender = playing.opponentTeamLineup.first;
+
+      final result = _engine.apply(playing, BlockAction(defender))!;
+      final next = result.state as GameStateTakerSelection;
+
+      expect(next.activeTeam.id, playing.opponentTeam.id);
+      final event = result.events.single as Event2;
+      expect(event.type, EventType.BLOCK);
+      expect(event.participantId, playing.currentThrower.participantId);
+      expect(event.toParticipantId, defender.participantId);
+    });
+
+    test('блок игроком своей команды недопустим', () {
+      final playing = _playing(_match());
+
+      expect(
+        _engine.apply(playing, BlockAction(playing.activeTeamLineup[1])),
+        isNull,
+      );
+    });
+
+    test('перехват сразу передаёт владение перехватившему', () {
+      final playing = _playing(_match());
+      final defender = playing.opponentTeamLineup.first;
+
+      final result = _engine.apply(playing, InterceptionAction(defender))!;
+      final next = result.state as GameStatePlaying;
+
+      expect(next.activeTeam.id, playing.opponentTeam.id);
+      expect(next.currentThrower.participantId, defender.participantId);
+      final event = result.events.single as Event2;
+      expect(event.type, EventType.INTERCEPTION);
+      expect(event.participantId, playing.currentThrower.participantId);
+      expect(event.toParticipantId, defender.participantId);
+    });
+
+    test('кэллахан приносит очко защите и завершает поинт', () {
+      final playing = _playing(_match());
+      final defender = playing.opponentTeamLineup.first;
+
+      final result = _engine.apply(playing, CallahanAction(defender))!;
+      final next = result.state as GameStateLineupSelection;
+
+      expect(next.match.teams[0].score, 1);
+      expect(next.match.teams[1].score, 0);
+      expect(next.team1SelectedIds, {'a1', 'a2'});
+      expect(next.team2SelectedIds, {'b1', 'b2'});
+      // Кэллахан забила защита — она же и пуллит.
+      expect(next.pullingTeamId, 'team-1');
+      expect(result.events.single.type, EventType.CALLAHAN);
+    });
+
+    test('защитное действие своим игроком недопустимо', () {
+      final playing = _playing(_match());
+      final ownPlayer = playing.activeTeamLineup[1];
+
+      expect(_engine.apply(playing, InterceptionAction(ownPlayer)), isNull);
+      expect(_engine.apply(playing, CallahanAction(ownPlayer)), isNull);
+    });
+
+    test('brick доступен только сразу после пулла и объявляется пуллером', () {
+      final match = _match();
+      final puller = _engine.apply(
+        _fullLineup(match),
+        const ConfirmLineupAction(pullingTeamId: 'team-1'),
+      )!;
+      final afterPuller = _engine.apply(
+        puller.state,
+        SelectPullerAction(
+          (puller.state as GameStatePullerSelection).activeTeamLineup.first,
+        ),
+      )!;
+      final takerSelection = afterPuller.state as GameStateTakerSelection;
+
+      expect(takerSelection.pullPuller, isNotNull);
+
+      final result = _engine.apply(takerSelection, const DeclareBrickAction())!;
+      final next = result.state as GameStateTakerSelection;
+
+      expect(next.pullPuller, isNull);
+      final event = result.events.single as Event1;
+      expect(event.type, EventType.BRICK);
+      expect(event.participantId, takerSelection.pullPuller!.participantId);
+
+      expect(_engine.apply(next, const DeclareBrickAction()), isNull);
+      expect(
+        _engine.apply(_playing(match), const DeclareBrickAction()),
+        isNull,
+      );
     });
   });
 
@@ -289,10 +435,7 @@ void main() {
       expect(result.state, isA<GameStateHalftime>());
       expect(result.events.single.type, EventType.HALFTIME_START);
 
-      final resumed = _engine.apply(
-        result.state,
-        const EndHalftimeAction(),
-      )!;
+      final resumed = _engine.apply(result.state, const EndHalftimeAction())!;
       expect(resumed.state, same(lineup));
       expect(resumed.events.single.type, EventType.HALFTIME_END);
     });

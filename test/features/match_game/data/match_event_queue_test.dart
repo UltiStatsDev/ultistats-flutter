@@ -181,6 +181,46 @@ void main() {
       expect(await queue.enqueueUndo('match-1'), isFalse);
       expect(attempts, 1);
     });
+
+    test('условная отмена удаляет событие после его отправки', () async {
+      final calls = <String>[];
+      final repository = _FakeEventsRepository(
+        onAdd: (params) async => calls.add('event:${params.event.type.name}'),
+        onUndo: (matchId) async => calls.add('undo:$matchId'),
+      );
+      final queue = MatchEventQueue(repository);
+
+      final sent = queue.enqueue(
+        'match-1',
+        Event1.pickup(participantId: 'p-1'),
+      );
+      final undo = queue.enqueueUndoIfSent('match-1', sent);
+
+      expect(await undo, isTrue);
+      expect(calls, ['event:PICKUP', 'undo:match-1']);
+    });
+
+    test('условная отмена пропускается, если событие не отправилось', () async {
+      var undoAttempts = 0;
+      final repository = _FakeEventsRepository(
+        onAdd: (_) async => throw _networkError(),
+        onUndo: (_) async => undoAttempts++,
+      );
+      final queue = MatchEventQueue(
+        repository,
+        retryDelays: const [Duration.zero, Duration.zero],
+      );
+
+      final sent = queue.enqueue(
+        'match-1',
+        Event1.pickup(participantId: 'p-1'),
+      );
+      final undo = queue.enqueueUndoIfSent('match-1', sent);
+
+      expect(await sent, isFalse);
+      expect(await undo, isFalse);
+      expect(undoAttempts, 0);
+    });
   });
 }
 

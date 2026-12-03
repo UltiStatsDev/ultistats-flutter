@@ -33,10 +33,15 @@ class GameStateLineupSelection extends MatchGameState {
   final Set<String> team1SelectedIds;
   final Set<String> team2SelectedIds;
 
+  /// Команда, которая обязана выполнить пулл в этом поинте — та, что забила
+  /// гол. `null` в начале матча, когда пуллить может любая команда.
+  final String? pullingTeamId;
+
   const GameStateLineupSelection({
     required super.match,
     this.team1SelectedIds = const {},
     this.team2SelectedIds = const {},
+    this.pullingTeamId,
   });
 
   GameStateLineupSelection copyWith({
@@ -47,6 +52,7 @@ class GameStateLineupSelection extends MatchGameState {
       match: match,
       team1SelectedIds: team1SelectedIds ?? this.team1SelectedIds,
       team2SelectedIds: team2SelectedIds ?? this.team2SelectedIds,
+      pullingTeamId: pullingTeamId,
     );
   }
 }
@@ -78,12 +84,17 @@ class GameStatePullerSelection extends GameStateWithLineup {
 }
 
 class GameStateTakerSelection extends GameStateWithLineup {
+  /// Игрок, выполнивший пулл, если подбор идёт сразу после пулла.
+  /// Пока поле не пустое, до подбора можно объявить brick.
+  final MatchParticipant? pullPuller;
+
   const GameStateTakerSelection({
     required super.match,
     required super.activeTeam,
     required super.activeTeamLineup,
     required super.opponentTeam,
     required super.opponentTeamLineup,
+    this.pullPuller,
   });
 }
 

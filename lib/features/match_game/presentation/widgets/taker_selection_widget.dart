@@ -49,6 +49,17 @@ class TakerSelectionWidget extends ConsumerWidget {
             },
           ),
         ),
+        if (state.pullPuller != null) ...[
+          SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () => notifier.dispatch(const DeclareBrickAction()),
+              child: const Text("BRICK"),
+            ),
+          ),
+          SizedBox(height: 8),
+        ],
       ],
     );
   }

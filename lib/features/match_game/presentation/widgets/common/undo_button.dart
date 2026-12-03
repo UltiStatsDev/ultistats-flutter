@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ultistats/features/match_game/domain/match_action.dart';
 import 'package:ultistats/features/match_game/presentation/providers/match_game_notifier.dart';
 import 'package:ultistats/features/matches/domain/entities/match_detail.dart';
 
 /// Кнопка отмены последнего действия матча.
 ///
-/// Отмена доступна только один раз: после успешного отката кнопка гаснет до
-/// следующего действия.
-class UndoButton extends ConsumerStatefulWidget {
+/// Отмена доступна только один раз: после отката кнопка гаснет до следующего
+/// действия. Состояние откатывается сразу, а удаление события на сервере
+/// уходит в очередь в фоне.
+class UndoButton extends ConsumerWidget {
   const UndoButton({super.key, required this.match});
 
   /// Ширина кнопки. Экран оставляет столько же места слева, чтобы счёт был
@@ -17,54 +19,22 @@ class UndoButton extends ConsumerStatefulWidget {
   final MatchDetail match;
 
   @override
-  ConsumerState<UndoButton> createState() => _UndoButtonState();
-}
-
-class _UndoButtonState extends ConsumerState<UndoButton> {
-  bool _isBusy = false;
-
-  Future<void> _undo() async {
-    if (_isBusy) return;
-
-    setState(() => _isBusy = true);
-    final messenger = ScaffoldMessenger.of(context);
-    final success = await ref
-        .read(matchGameProvider(widget.match).notifier)
-        .undo();
-
-    if (!mounted) return;
-
-    setState(() => _isBusy = false);
-
-    if (!success) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Не удалось отменить действие')),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     // Пересчитываем доступность отмены после каждого изменения игры.
-    ref.watch(matchGameProvider(widget.match));
-    final notifier = ref.read(matchGameProvider(widget.match).notifier);
-    final canUndo = notifier.canUndo && !_isBusy;
+    ref.watch(matchGameProvider(match));
+    final notifier = ref.read(matchGameProvider(match).notifier);
 
     return SizedBox(
-      width: UndoButton.width,
-      height: UndoButton.width,
+      width: width,
+      height: width,
       child: IconButton(
-        onPressed: canUndo ? _undo : null,
+        onPressed: notifier.canUndo
+            ? () => notifier.dispatch(const UndoLastAction())
+            : null,
         tooltip: 'Отменить последнее действие',
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(),
-        icon: _isBusy
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.undo),
+        icon: const Icon(Icons.undo),
         disabledColor: Theme.of(context).disabledColor,
       ),
     );

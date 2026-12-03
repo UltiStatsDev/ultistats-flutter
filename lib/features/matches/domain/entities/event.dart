@@ -72,6 +72,13 @@ class Event1 extends Event {
         type: EventType.TURNOVER,
       );
 
+  Event1.brick({DateTime? occurredAt, required String participantId})
+    : this(
+        occurredAt: occurredAt,
+        participantId: participantId,
+        type: EventType.BRICK,
+      );
+
   Event1.pickup({DateTime? occurredAt, required String participantId})
     : this(
         occurredAt: occurredAt,
@@ -122,6 +129,28 @@ class Event2 extends Event1 {
          toParticipantId: toParticipantId,
          type: EventType.BLOCK,
        );
+
+  Event2.interception({
+    DateTime? occurredAt,
+    required String participantId,
+    required String toParticipantId,
+  }) : this(
+         occurredAt: occurredAt,
+         participantId: participantId,
+         toParticipantId: toParticipantId,
+         type: EventType.INTERCEPTION,
+       );
+
+  Event2.callahan({
+    DateTime? occurredAt,
+    required String participantId,
+    required String toParticipantId,
+  }) : this(
+         occurredAt: occurredAt,
+         participantId: participantId,
+         toParticipantId: toParticipantId,
+         type: EventType.CALLAHAN,
+       );
 }
 
 class TeamEvent extends Event {
@@ -137,9 +166,5 @@ class TeamEvent extends Event {
       );
 
   TeamEvent.timeoutEnd({DateTime? occurredAt, required String teamId})
-      : this(
-    occurredAt: occurredAt,
-    teamId: teamId,
-    type: EventType.TIMEOUT_END,
-  );
+    : this(occurredAt: occurredAt, teamId: teamId, type: EventType.TIMEOUT_END);
 }

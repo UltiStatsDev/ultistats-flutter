@@ -71,6 +71,33 @@ class MatchEventQueue {
     return _enqueue(matchId, () => _undo(matchId));
   }
 
+  /// Ставит в очередь удаление последнего события, но только если событие,
+  /// которое нужно удалить, действительно дошло до сервера.
+  ///
+  /// Нужно для мгновенной отмены: состояние откатывается сразу, а запрос
+  /// встаёт в очередь вслед за отправкой события. Если отправка провалилась,
+  /// удалять на сервере нечего — иначе отмена снесла бы предыдущее событие.
+  Future<bool> enqueueUndoIfSent(String matchId, Future<bool> sent) {
+    log(
+      'Enqueued undo of last event of match $matchId',
+      name: 'MatchEventQueue',
+      level: AppLogLevel.debug,
+    );
+
+    return _enqueue(matchId, () async {
+      if (!await sent) {
+        log(
+          'Skipped undo of match $matchId: last event was not sent',
+          name: 'MatchEventQueue',
+          level: AppLogLevel.warning,
+        );
+        return false;
+      }
+
+      return _undo(matchId);
+    });
+  }
+
   /// Добавляет задачу в хвост очереди матча и возвращает её результат.
   ///
   /// Хвост не пробрасывает ошибки задачи дальше: иначе одна неудачная задача

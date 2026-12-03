@@ -101,7 +101,8 @@ class FakeMatchesRepository implements MatchesRepository {
 }
 
 void main() {
-  final match = MatchDetail(    id: 'match-1',
+  final match = MatchDetail(
+    id: 'match-1',
     teams: [
       MatchTeam(
         id: 'team-1',
@@ -168,7 +169,9 @@ void main() {
 
   setUp(() {
     eventsRepository = FakeMatchEventsRepository();
-    matchesRepository = FakeMatchesRepository(endMatchResult: Future.value(match));
+    matchesRepository = FakeMatchesRepository(
+      endMatchResult: Future.value(match),
+    );
   });
 
   ProviderContainer createContainer() {
@@ -203,6 +206,9 @@ void main() {
         as GameStateTakerSelection;
   }
 
+  Future<void> drainEvents(ProviderContainer container) =>
+      container.read(matchEventQueueProvider).drain('match-1');
+
   group('MatchGameNotifier', () {
     test('game starts in lineup selection state', () {
       final container = createContainer();
@@ -215,68 +221,95 @@ void main() {
       expect(lineup.team2SelectedIds, isEmpty);
     });
 
-    test('full game flow: lineup -> puller -> taker -> playing -> goal', () async {
-      final container = createContainer();
-      final notifier = container.read(matchGameProvider(match).notifier);
+    test(
+      'full game flow: lineup -> puller -> taker -> playing -> goal',
+      () async {
+        final container = createContainer();
+        final notifier = container.read(matchGameProvider(match).notifier);
 
-      final state = container.read<MatchGameState>(matchGameProvider(match));
-      expect(state, isA<GameStateLineupSelection>());
+        final state = container.read<MatchGameState>(matchGameProvider(match));
+        expect(state, isA<GameStateLineupSelection>());
 
-      notifier.dispatch(TogglePlayerAction(participantId: 'p-1', teamIndex: 0));
-      notifier.dispatch(TogglePlayerAction(participantId: 'p-2', teamIndex: 0));
-      notifier.dispatch(TogglePlayerAction(participantId: 'p-3', teamIndex: 1));
-      notifier.dispatch(TogglePlayerAction(participantId: 'p-4', teamIndex: 1));
+        notifier.dispatch(
+          TogglePlayerAction(participantId: 'p-1', teamIndex: 0),
+        );
+        notifier.dispatch(
+          TogglePlayerAction(participantId: 'p-2', teamIndex: 0),
+        );
+        notifier.dispatch(
+          TogglePlayerAction(participantId: 'p-3', teamIndex: 1),
+        );
+        notifier.dispatch(
+          TogglePlayerAction(participantId: 'p-4', teamIndex: 1),
+        );
 
-      final fullLineup = container.read<MatchGameState>(matchGameProvider(match)) as GameStateLineupSelection;
-      expect(fullLineup.team1SelectedIds.length, 2);
-      expect(fullLineup.team2SelectedIds.length, 2);
+        final fullLineup =
+            container.read<MatchGameState>(matchGameProvider(match))
+                as GameStateLineupSelection;
+        expect(fullLineup.team1SelectedIds.length, 2);
+        expect(fullLineup.team2SelectedIds.length, 2);
 
-      notifier.dispatch(ConfirmLineupAction(pullingTeamId: 'team-1'));
-      final pullerState = container.read<MatchGameState>(matchGameProvider(match)) as GameStatePullerSelection;
-      expect(pullerState.activeTeam.id, 'team-1');
+        notifier.dispatch(ConfirmLineupAction(pullingTeamId: 'team-1'));
+        final pullerState =
+            container.read<MatchGameState>(matchGameProvider(match))
+                as GameStatePullerSelection;
+        expect(pullerState.activeTeam.id, 'team-1');
 
-      notifier.dispatch(SelectPullerAction(pullerState.activeTeamLineup[0]));
-      final takerState = container.read<MatchGameState>(matchGameProvider(match)) as GameStateTakerSelection;
-      expect(takerState.activeTeam.id, 'team-2');
+        notifier.dispatch(SelectPullerAction(pullerState.activeTeamLineup[0]));
+        final takerState =
+            container.read<MatchGameState>(matchGameProvider(match))
+                as GameStateTakerSelection;
+        expect(takerState.activeTeam.id, 'team-2');
 
-      notifier.dispatch(SelectTakerAction(takerState.activeTeamLineup[0]));
-      final playingState = container.read<MatchGameState>(matchGameProvider(match)) as GameStatePlaying;
-      expect(
-        playingState.currentThrower.participantId,
-        takerState.activeTeamLineup[0].participantId,
-      );
+        notifier.dispatch(SelectTakerAction(takerState.activeTeamLineup[0]));
+        final playingState =
+            container.read<MatchGameState>(matchGameProvider(match))
+                as GameStatePlaying;
+        expect(
+          playingState.currentThrower.participantId,
+          takerState.activeTeamLineup[0].participantId,
+        );
 
-      notifier.dispatch(ScoreGoalAction(playingState.activeTeamLineup[0]));
-      final afterGoal = container.read<MatchGameState>(matchGameProvider(match)) as GameStateLineupSelection;
-      expect(afterGoal.match.teams[0].score, 0);
-      expect(afterGoal.match.teams[1].score, 1);
-    });
+        notifier.dispatch(ScoreGoalAction(playingState.activeTeamLineup[1]));
+        final afterGoal =
+            container.read<MatchGameState>(matchGameProvider(match))
+                as GameStateLineupSelection;
+        expect(afterGoal.match.teams[0].score, 0);
+        expect(afterGoal.match.teams[1].score, 1);
+      },
+    );
 
-    test('undo removes last server event and returns to previous state', () async {
-      final container = createContainer();
-      final notifier = container.read(matchGameProvider(match).notifier);
+    test(
+      'undo reverts state immediately and removes the event in background',
+      () async {
+        final container = createContainer();
+        final notifier = container.read(matchGameProvider(match).notifier);
 
-      final takerState = prepareTakerSelection(container, notifier);
-      notifier.dispatch(SelectTakerAction(takerState.activeTeamLineup[0]));
+        final takerState = prepareTakerSelection(container, notifier);
+        notifier.dispatch(SelectTakerAction(takerState.activeTeamLineup[0]));
 
-      expect(notifier.canUndo, isTrue);
+        expect(notifier.canUndo, isTrue);
 
-      final success = await notifier.undo();
+        final success = notifier.undo();
 
-      expect(success, isTrue);
-      expect(eventsRepository.undoRequests, ['match-1']);
-      expect(
-        container.read<MatchGameState>(matchGameProvider(match)),
-        same(takerState),
-      );
-      expect(notifier.canUndo, isFalse);
+        expect(success, isTrue);
+        // Состояние уже откатилось, хотя запрос к серверу ещё в очереди.
+        expect(
+          container.read<MatchGameState>(matchGameProvider(match)),
+          same(takerState),
+        );
+        expect(notifier.canUndo, isFalse);
 
-      final secondUndo = await notifier.undo();
-      expect(secondUndo, isFalse);
-      expect(eventsRepository.undoRequests, hasLength(1));
-    });
+        await drainEvents(container);
+        expect(eventsRepository.undoRequests, ['match-1']);
 
-    test('undo waits for the last event before removing it', () async {
+        final secondUndo = notifier.undo();
+        expect(secondUndo, isFalse);
+        expect(eventsRepository.undoRequests, hasLength(1));
+      },
+    );
+
+    test('undo does not wait for the last event before reverting', () async {
       final container = createContainer();
       final notifier = container.read(matchGameProvider(match).notifier);
       eventsRepository.addEventGate = Completer<void>();
@@ -284,39 +317,34 @@ void main() {
       final takerState = prepareTakerSelection(container, notifier);
       notifier.dispatch(SelectTakerAction(takerState.activeTeamLineup[0]));
 
-      final undo = notifier.undo();
-      await Future<void>.delayed(Duration.zero);
+      expect(notifier.undo(), isTrue);
+      expect(
+        container.read<MatchGameState>(matchGameProvider(match)),
+        same(takerState),
+      );
       expect(eventsRepository.undoRequests, isEmpty);
 
       eventsRepository.addEventGate!.complete();
-      expect(await undo, isTrue);
+      await drainEvents(container);
       expect(eventsRepository.undoRequests, ['match-1']);
     });
 
-    test('failed undo keeps the previous state for a retry', () async {
+    test('server undo failure keeps the optimistic local state', () async {
       final container = createContainer();
       final notifier = container.read(matchGameProvider(match).notifier);
       eventsRepository.undoError = Exception('server error');
 
       final takerState = prepareTakerSelection(container, notifier);
       notifier.dispatch(SelectTakerAction(takerState.activeTeamLineup[0]));
-      final current = container.read<MatchGameState>(matchGameProvider(match));
 
-      expect(await notifier.undo(), isFalse);
+      expect(notifier.undo(), isTrue);
 
-      expect(
-        container.read<MatchGameState>(matchGameProvider(match)),
-        same(current),
-      );
-      expect(notifier.canUndo, isTrue);
-
-      eventsRepository.undoError = null;
-      expect(await notifier.undo(), isTrue);
+      await drainEvents(container);
+      expect(eventsRepository.undoRequests, ['match-1']);
       expect(
         container.read<MatchGameState>(matchGameProvider(match)),
         same(takerState),
       );
-      expect(eventsRepository.undoRequests, hasLength(2));
       expect(notifier.canUndo, isFalse);
     });
 
@@ -332,7 +360,7 @@ void main() {
         expect(notifier.canUndo, isFalse);
       }
 
-      expect(await notifier.undo(), isFalse);
+      expect(notifier.undo(), isFalse);
       expect(eventsRepository.undoRequests, isEmpty);
       expect(
         container.read<MatchGameState>(matchGameProvider(match)),
@@ -348,8 +376,9 @@ void main() {
       notifier.dispatch(TogglePlayerAction(participantId: 'p-2', teamIndex: 0));
       notifier.dispatch(TogglePlayerAction(participantId: 'p-3', teamIndex: 1));
       notifier.dispatch(TogglePlayerAction(participantId: 'p-4', teamIndex: 1));
-      final lineupState =
-          container.read<MatchGameState>(matchGameProvider(match));
+      final lineupState = container.read<MatchGameState>(
+        matchGameProvider(match),
+      );
 
       notifier.dispatch(ConfirmLineupAction(pullingTeamId: 'team-1'));
       expect(
@@ -358,7 +387,7 @@ void main() {
       );
       expect(notifier.canUndo, isTrue);
 
-      expect(await notifier.undo(), isTrue);
+      expect(notifier.undo(), isTrue);
 
       expect(
         container.read<MatchGameState>(matchGameProvider(match)),
@@ -376,12 +405,13 @@ void main() {
       expect(takerState, isA<GameStateTakerSelection>());
       expect(notifier.canUndo, isTrue);
 
-      expect(await notifier.undo(), isTrue);
+      expect(notifier.undo(), isTrue);
 
       expect(
         container.read<MatchGameState>(matchGameProvider(match)),
         isA<GameStatePullerSelection>(),
       );
+      await drainEvents(container);
       expect(eventsRepository.undoRequests, ['match-1']);
       expect(notifier.canUndo, isFalse);
     });
@@ -395,7 +425,7 @@ void main() {
       final playingState =
           container.read<MatchGameState>(matchGameProvider(match))
               as GameStatePlaying;
-      notifier.dispatch(ScoreGoalAction(playingState.activeTeamLineup[0]));
+      notifier.dispatch(ScoreGoalAction(playingState.activeTeamLineup[1]));
 
       expect(notifier.canUndo, isTrue);
 
@@ -403,12 +433,13 @@ void main() {
 
       expect(notifier.canUndo, isTrue);
 
-      expect(await notifier.undo(), isTrue);
+      expect(notifier.undo(), isTrue);
 
       final afterUndo =
           container.read<MatchGameState>(matchGameProvider(match))
               as GameStatePlaying;
       expect(afterUndo.match.teams[1].score, 0);
+      await drainEvents(container);
       expect(eventsRepository.undoRequests, ['match-1']);
       expect(notifier.canUndo, isFalse);
     });
@@ -423,13 +454,13 @@ void main() {
           container.read<MatchGameState>(matchGameProvider(match))
               as GameStatePlaying;
 
-      notifier.dispatch(ScoreGoalAction(playingState.activeTeamLineup[0]));
+      notifier.dispatch(ScoreGoalAction(playingState.activeTeamLineup[1]));
       final afterGoal =
           container.read<MatchGameState>(matchGameProvider(match))
               as GameStateLineupSelection;
       expect(afterGoal.match.teams[1].score, 1);
 
-      final success = await notifier.undo();
+      final success = notifier.undo();
 
       expect(success, isTrue);
       final afterUndo =
@@ -440,6 +471,7 @@ void main() {
         afterUndo.currentThrower.participantId,
         playingState.currentThrower.participantId,
       );
+      await drainEvents(container);
       expect(eventsRepository.undoRequests, ['match-1']);
       expect(notifier.canUndo, isFalse);
     });
@@ -456,15 +488,25 @@ void main() {
       notifier.dispatch(TogglePlayerAction(participantId: 'p-3', teamIndex: 1));
       notifier.dispatch(TogglePlayerAction(participantId: 'p-4', teamIndex: 1));
 
-      var lineupState = container.read<MatchGameState>(matchGameProvider(match)) as GameStateLineupSelection;
+      var lineupState =
+          container.read<MatchGameState>(matchGameProvider(match))
+              as GameStateLineupSelection;
       notifier.dispatch(ConfirmLineupAction(pullingTeamId: 'team-1'));
-      var pullerState = container.read<MatchGameState>(matchGameProvider(match)) as GameStatePullerSelection;
+      var pullerState =
+          container.read<MatchGameState>(matchGameProvider(match))
+              as GameStatePullerSelection;
       notifier.dispatch(SelectPullerAction(pullerState.activeTeamLineup[0]));
-      var takerState = container.read<MatchGameState>(matchGameProvider(match)) as GameStateTakerSelection;
+      var takerState =
+          container.read<MatchGameState>(matchGameProvider(match))
+              as GameStateTakerSelection;
       notifier.dispatch(SelectTakerAction(takerState.activeTeamLineup[0]));
-      var playingState = container.read<MatchGameState>(matchGameProvider(match)) as GameStatePlaying;
-      notifier.dispatch(ScoreGoalAction(playingState.activeTeamLineup[0]));
-      lineupState = container.read<MatchGameState>(matchGameProvider(match)) as GameStateLineupSelection;
+      var playingState =
+          container.read<MatchGameState>(matchGameProvider(match))
+              as GameStatePlaying;
+      notifier.dispatch(ScoreGoalAction(playingState.activeTeamLineup[1]));
+      lineupState =
+          container.read<MatchGameState>(matchGameProvider(match))
+              as GameStateLineupSelection;
 
       expect(lineupState.team1SelectedIds.length, 2);
       expect(lineupState.team2SelectedIds.length, 2);
@@ -473,7 +515,9 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(matchesRepository.endMatchId, 'match-1');
-      final finishedState = container.read<MatchGameState>(matchGameProvider(match));
+      final finishedState = container.read<MatchGameState>(
+        matchGameProvider(match),
+      );
       expect(finishedState, isA<GameStateFinished>());
       expect(finishedState.match.id, 'match-1');
       expect((finishedState as GameStateFinished).isSyncing, isFalse);
@@ -516,7 +560,10 @@ void main() {
 
       await notifier.finishMatch();
 
-      expect(container.read<MatchGameState>(matchGameProvider(match)), same(before));
+      expect(
+        container.read<MatchGameState>(matchGameProvider(match)),
+        same(before),
+      );
     });
   });
 }
