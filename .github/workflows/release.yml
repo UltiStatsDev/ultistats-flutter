@@ -45,6 +45,19 @@ jobs:
         run: |
           mv build/app/outputs/flutter-apk/app-prod-release.apk build/app/outputs/flutter-apk/ultistats_v${{ steps.pubspec_version.outputs.VERSION }}.apk
 
+      - name: Prepare release notes
+        run: |
+          VERSION="${{ steps.pubspec_version.outputs.VERSION }}"
+          NOTES="docs/release-notes/${VERSION}.md"
+          {
+            echo "Version: ${VERSION}"
+            echo "Flutter: 3.41.6"
+            if [ -f "$NOTES" ]; then
+              echo ""
+              cat "$NOTES"
+            fi
+          } > release-body.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with: 
@@ -52,9 +65,7 @@ jobs:
           tag_name: v${{ steps.pubspec_version.outputs.VERSION }}
           target_commitish: ${{ github.sha }}
           name: Release v${{ steps.pubspec_version.outputs.VERSION }}
-          body: |
-            Version: ${{ steps.pubspec_version.outputs.VERSION }}
-            Flutter: 3.41.6
+          body_path: release-body.md
           draft: false
           prerelease: false
         env:
